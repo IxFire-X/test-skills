@@ -277,7 +277,7 @@ def _init_skillsrc_run(project: Path, args: Any, scan_request: Mapping[str, Any]
     if scan_request is not None:
         from tools.run_journal import create_scan_run
 
-        run = create_scan_run(project, profile, authorization, scan_request, skipped, _outside_digests(project, getattr(args, "docs", None)))
+        run = create_scan_run(project, profile, authorization, scan_request, skipped, _outside_digests(project, getattr(args, "docs", None)), _places_record(project, args))
     else:
         run = create_run(project, profile, authorization) if skipped is None else create_lowered_run(project, authorization, skipped)
     from tools.init_skillsrc import module_absent  # the init flow is read when a module is named, not at import
@@ -388,15 +388,15 @@ def _scan_payload(project: Path, run_root: Path, args: Any, module: Mapping[str,
 
 
 def _places(project: Path, args: Any) -> dict[str, list[tuple[int, str, str]]] | None:
-    """The places of the OpenSpec files of --docs that look like a requirement and are not read, of the files as this command has already read them; None: a run without --docs, whose files are not
-    known here.  A run of a CSV alone has no such file, and one of --defect takes no requirement from its documents."""
-    from tools.build_context import openspec_places  # up the layers only inside a function
+    """The places of the OpenSpec files of --docs that look like a requirement and are not read, of the files as this command has already read them; None: --docs names no file of OpenSpec.
+    A run of --defect takes no requirement from its documents and has none."""
+    from tools.build_context import OPENSPEC_PATH, openspec_places  # up the layers only inside a function
 
-    if getattr(args, "defect", None) or getattr(args, "cases", None) and not args.docs:
-        return {}
-    if not args.docs:
-        return None
     entries, _raw, texts = _docs_full(project, args.docs)
+    if not any(OPENSPEC_PATH.fullmatch(row["path"]) for row in entries):
+        return None
+    if getattr(args, "defect", None):
+        return {}
     return openspec_places([  # of a file named by its sections: the whole text and where the sections are
         {"path": row["path"], "content": texts[row["path"]], "ranges": [tuple(map(int, part.split("-"))) for part in row["lines"].split(", ")]} if "lines" in row else row for row in entries])
 
@@ -408,10 +408,10 @@ def _places_words(project: Path, args: Any) -> str:
     return openspec_places_words(_places(project, args) or {}, cases=not getattr(args, "check", None))
 
 
-def _places_record(project: Path, args: Any) -> dict[str, list[int]] | None:
-    """``_places`` as the run keeps them in its manifest: path → the lines; None — nothing to keep."""
+def _places_record(project: Path, args: Any) -> dict[str, list[dict[str, Any]]] | None:
+    """``_places`` as the run keeps them in its manifest: path → the line and the kind of each, no text of the document; None — nothing to keep."""
     found = _places(project, args)
-    return None if found is None else {path: [line for line, _kind, _words in rows] for path, rows in found.items()}
+    return None if found is None else {path: [{"line": line, "kind": kind} for line, kind, _words in rows] for path, rows in found.items()}
 
 
 # a run the person has said what to do with the earlier cases in, and one that writes no set by the document

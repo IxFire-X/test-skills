@@ -55,7 +55,7 @@ ROWS = (
     ("id", "cases_import:slice_value,_pinned", "", (), "digest, rule id", 2),
     ("id", "model_steps:import_requirements", "", (), "attempt id", 1),
     ("id", "pult:_date,_result_line,_taken_lines", "", (), "the page of the acceptance: a date, counts, numbers of the requirements (those left without a case too), the closed words of the state of the run, of why it is not accepted and of the kind of a fall", 35),
-    ("id", "set_trust:_places_listed", "", (), "paths of the files of OpenSpec of the run and the numbers of their lines; nothing of their text", 1),
+    ("upstream", "set_trust:_places_listed", "", (T + "test_a_document_with_a_token_is_refused_by_its_name_alone",), "the line of a place of a document the inventory judged (a line read as a secret refuses the document), through shown_heading in model_steps; paths and numbers of lines", 4),
     ("id", "set_trust:words,_several,said", "", (), "why a set is not ready: closed words, counts, the names of the requirements as the page has them (judged in pult._requirements), paths of the files and records of the run", 28),
     ("id", "pult:_code_line", "", (), "the line of the report about the code: numbers of requirements, of disagreements and of tests, the closed words of the kind of a fall (NOT_CODE_LINE), the names of the requirements the line counts (a number of the page or the code of the document, judged in _requirements)", 9),
     ("id", "pult:_by_hand_line", "", (), "the numbers «ТК-n» the code gave the cases that have no autotest or a step it does not make", 2),

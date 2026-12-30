@@ -341,11 +341,11 @@ def create_run(project: Path, policy_profile: str, authorization: Mapping[str, A
 
 
 def create_scan_run(project: Path, policy_profile: str, authorization: Mapping[str, Any], scan_request: Mapping[str, Any],
-                    skipped: Mapping[str, str] | None = None, outside: Mapping[str, str] | None = None) -> Mapping[str, Any]:
+                    skipped: Mapping[str, str] | None = None, outside: Mapping[str, str] | None = None, unread: Mapping[str, Any] | None = None) -> Mapping[str, Any]:
     """The run of a scan — its flags as given go to the manifest (``scan_request``); lowered when ``skipped``; *outside*: of each document taken by section, the
-    digest of what its sections hide (``outside_sections``)."""
+    digest of what its sections hide (``outside_sections``); *unread*: of the files of OpenSpec of ``--docs``, the places not read (``openspec_unread``), None: there is no such file."""
     downgrade = None if skipped is None else {"requested_policy_profile": PROFILE_LOCAL_PILOT, **skipped}
-    return _create_run(project, PROFILE_CASES_ONLY if skipped is not None else policy_profile, authorization, downgrade, scan_request, outside)
+    return _create_run(project, PROFILE_CASES_ONLY if skipped is not None else policy_profile, authorization, downgrade, scan_request, outside, unread)
 
 
 def create_lowered_run(project: Path, authorization: Mapping[str, Any], skipped: Mapping[str, str]) -> Mapping[str, Any]:
@@ -354,7 +354,7 @@ def create_lowered_run(project: Path, authorization: Mapping[str, Any], skipped:
 
 
 def _create_run(project: Path, policy_profile: str, authorization: Mapping[str, Any], downgrade: Mapping[str, Any] | None,
-                scan_request: Mapping[str, Any] | None = None, outside: Mapping[str, str] | None = None) -> Mapping[str, Any]:
+                scan_request: Mapping[str, Any] | None = None, outside: Mapping[str, str] | None = None, unread: Mapping[str, Any] | None = None) -> Mapping[str, Any]:
     safe_auth = _validate_authorization(policy_profile, authorization)
     root_project = _project_root(project)
     runs = root_project / ".pilot-runs"
@@ -390,6 +390,8 @@ def _create_run(project: Path, policy_profile: str, authorization: Mapping[str, 
             manifest_data["scan_request"] = dict(scan_request)
         if outside:
             manifest_data["outside_sections"] = dict(outside)
+        if unread is not None:  # {} too: the files of OpenSpec were read and no place was left
+            manifest_data["openspec_unread"] = dict(unread)
         manifest = _publish(root_project, root, root / "run-manifest.json", manifest_data, "run manifest")
         _append_event(root_project, root, "RUN_CREATED", actor="controller", attempt_id=None, batch_id=None, artifact_digest=manifest["digest"])
         return {"run_root": str(root), "manifest": manifest, "authorization": receipt}

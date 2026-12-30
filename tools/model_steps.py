@@ -202,25 +202,42 @@ def openspec_code_lines(run_root: Path, attempt_id: str, state: Mapping[str, Any
         return []
 
 
-def openspec_unread_places(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> Mapping[str, Sequence[int]] | str:
-    """What the run recorded at scan of the places of its files of OpenSpec that look like a requirement and were not read: path → the lines, {} for none.  ``"unknown"``: the run has such a
-    file and no record of them (a run without ``--docs``, one of a package before), or the record cannot be read — never a count of the files as they are now.  A run of a CSV alone, and one of
-    ``--defect``, takes no requirement from them."""
+def openspec_unread_places(run_root: Path, attempt_id: str, state: Mapping[str, Any] | None = None) -> Mapping[str, Sequence[Mapping[str, Any]]] | str:
+    """What the run recorded at scan of the places of its files of OpenSpec that look like a requirement and were not read: path → ``{"line", "kind"}`` of each and, of a file that is as the run
+    read it, the ``"words"`` of its line; {} for none.  ``"unknown"``: the run has such a file and no record of it (a run without ``--docs``, one of a package before), or the record cannot be
+    read — never a count of the files as they are now.  A run of a CSV alone, and one of ``--defect``, takes no requirement from them."""
     from tools.named_docs import OPENSPEC_PATH  # up the layers only inside a function
     from tools.requirement_lines import document_digests  # up the layers only inside a function
 
     try:
         project, root = _run_root(run_root)
         manifest = read_run(root)["manifest"]
-        if (record := manifest.get("openspec_unread")) is not None:
-            return record
+        record = manifest.get("openspec_unread")
         request = manifest.get("scan_request") or {}
-        if request.get("defect") or request.get("cases") and not request.get("docs"):
+        if record is None and (request.get("defect") or request.get("cases") and not request.get("docs")):
             return {}
-        state = state if state is not None else derive_state(root)
-        return "unknown" if any(OPENSPEC_PATH.fullmatch(path) for path in document_digests(root, attempt_id, state)) else {}
+        if record is None:
+            paths = _named_docs(project, root) or document_digests(root, attempt_id, state if state is not None else derive_state(root))  # --docs says which files the run is of
+            return "unknown" if any(OPENSPEC_PATH.fullmatch(path) for path in paths) else {}
     except (KeyError, OSError, StopIteration, TypeError, ValueError):
         return "unknown"
+    return _with_words(root, attempt_id, record, state) if record else {}
+
+
+def _with_words(root: Path, attempt_id: str, record: Mapping[str, Sequence[Mapping[str, Any]]], state: Mapping[str, Any] | None) -> dict[str, list[dict[str, Any]]]:
+    """The places of the record with the words of their lines, of the files that are as the run read them; a changed, gone or unread one keeps the numbers alone."""
+    from tools.openspec_headings import BOM, shown_heading  # up the layers only inside a function
+    from tools.requirement_lines import receipt_documents  # up the layers only inside a function
+
+    try:
+        documents = receipt_documents(root, attempt_id, state if state is not None else derive_state(root))
+    except (KeyError, OSError, StopIteration, TypeError, ValueError):
+        documents = {}
+    found = {}
+    for path, rows in record.items():
+        lines = documents.get(path, b"").decode("utf-8", errors="replace").removeprefix(BOM).split("\n") if path in documents else []
+        found[path] = [{**row, **({"words": shown_heading(lines[row["line"] - 1].strip())} if row["line"] <= len(lines) else {})} for row in rows]
+    return found
 
 
 def _reconcile_requirements_openspec(

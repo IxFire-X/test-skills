@@ -20,6 +20,7 @@ COVERAGE = ("NO_CASE", "PART_CUT")  # the reasons that are a list of requirement
 TRUSTED_CANARIES = ("ALL_CAUGHT", "MOSTLY_CAUGHT")
 WRONG = "неверный"
 SHOWN = 5  # requirements a reason names
+_NO_MARKUP = str.maketrans("<>[]`*|", "‹›()'∗¦")  # a line of a document in the words of a reason, which report.md takes as they are: no tag, link, code or table of it
 
 
 def _coverage(facts: Mapping[str, Any], document: Mapping[str, Any], named: Mapping[str, str | None], left: Collection[str] = ()) -> dict[str, list[str]]:
@@ -119,9 +120,16 @@ _PLAIN = {"CLOSING_INVALID": "запись о закрытии прогона н
           "BASE_UNKNOWN": "как проверены прежние кейсы, неизвестно", "CHANGE_PART": "взяты не все требования изменения"}
 
 
-def _places_listed(files: Mapping[str, Sequence[int]]) -> str:
-    """Where the places not read are: of each file its lines."""
-    said = [f"{path} — {'строка' if len(lines) == 1 else 'строки'} {', '.join(map(str, lines[:10]))}" + (f" и ещё {len(lines) - 10}" if len(lines) > 10 else "") for path, lines in sorted(files.items())]
+def _places_listed(files: Mapping[str, Sequence[Mapping[str, Any]]]) -> str:
+    """Where the places not read are: of each file its lines, the first of them with their words where the file is as the run read it."""
+    said = []
+    for path, rows in sorted(files.items()):
+        worded = [row for row in rows if "words" in row][:3]
+        rest = [row["line"] for row in rows[len(worded):]]
+        parts = [f"строка {row['line']} «{row['words'].translate(_NO_MARKUP).replace('://', ':⁄⁄')}»" for row in worded]
+        if rest:
+            parts.append(f"{'ещё ' if worded else ''}{'строка' if len(rest) == 1 else 'строки'} {', '.join(map(str, rest[:10]))}" + (f" и ещё {len(rest) - 10}" if len(rest) > 10 else ""))
+        said.append(f"{path} — {', '.join(parts)}")
     return "; ".join(said[:SHOWN]) + (f"; и ещё файлов: {len(said) - SHOWN}" if len(said) > SHOWN else "")
 
 
@@ -151,7 +159,7 @@ def words(reason: Mapping[str, Any]) -> str:
     if code == "UNREAD_PLACES":
         return f"в файлах OpenSpec не прочитано мест, похожих на требование: {sum(map(len, reason['files'].values()))}, кейсов по ним нет ({_places_listed(reason['files'])})"
     if code == "UNREAD_UNKNOWN":
-        return "сколько мест в файлах OpenSpec не прочитано, по этому прогону неизвестно"
+        return "непрочитанные места в файлах OpenSpec в этом прогоне не считались"
     if code == "TAKEN_OUT":
         said = [f"у {plural(len(codes), 'требования', 'требований', 'требований')} {_several(codes)} не осталось кейсов, вы сняли их как неверные"] if codes else []
         said += [f"часть {plural(len(part), 'требования', 'требований', 'требований')} {_several(part)} осталась без кейса, вы сняли его как неверный"] if part else []
