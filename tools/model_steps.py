@@ -235,7 +235,7 @@ def _with_words(root: Path, attempt_id: str, record: Mapping[str, Sequence[Mappi
         documents = {}
     found = {}
     for path, rows in record.items():
-        lines = documents.get(path, b"").decode("utf-8", errors="replace").removeprefix(BOM).split("\n") if path in documents else []
+        lines = documents[path].decode("utf-8", errors="replace").removeprefix(BOM).split("\n") if path in documents else []
         found[path] = [{**row, **({"words": shown_heading(lines[row["line"] - 1].strip())} if row["line"] <= len(lines) else {})} for row in rows]
     return found
 
