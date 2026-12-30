@@ -57,6 +57,7 @@ CODES = [
     "ответ не 400, 404 или 422, 500",
     "отвечает 200, а не 404, 500",  # doubtful: it stops
     "ответ не 200 - 500",  # a dash with blanks sets against, it is no range
+    "ответ не 404 или 500, а 503",  # the denied list is one word, the code after it stays near
 ]
 
 NOT_CODES = [

@@ -44,7 +44,10 @@ _CODE = r"[45]\d\d" + _END
 _NO_COUNT = r"(?!(?:более|менее|свыше|около|до|из|за)\b)"  # «не более 500», «за 500» is a count
 _GAP = r"\W+(?:" + _NO_COUNT + r"\w{1,20}\W+){0,4}?"  # not more than four words between
 _LIST = r"(?:[1-5](?:\d\d|xx)(?:\s*[,/]\s*|\s+(?:или|и|либо)\s+)){0,6}"  # «404 или 500», «502/503»: the codes of one list stand by the word together
-_DENIED = re.compile(r"\b(не|вместо)\s+" + _LIST + r"[1-5](?:\d\d|xx)(?!\w)", re.IGNORECASE)  # «а не 500», «вместо 404 или 500»: the answer is another, the whole list
+_NUMBER = r"[1-5](?:\d\d|xx)"
+_SPAN = _NUMBER + r"(?:[-–]" + _NUMBER + r")?"  # «500-599»; a dash with blanks sets one against another
+_DENIED = re.compile(r"\b(не|вместо)\s+" + _SPAN + r"(?:\s*/\s*" + _SPAN + r"|(?:\s*,\s*" + _SPAN + r"){0,5}\s+(?:или|и|либо)\s+" + _SPAN + r"){0,6}(?!\w)", re.IGNORECASE)
+# «а не 500», «вместо 404 или 500»: the answer is another.  A bare comma goes on with the denial only in a list that ends with a conjunction: «вместо 201, 500» says 500 is the answer
 _STATUS = re.compile(r"\bстатус\w{0,6}(?:" + _GAP + _ANSWER + r"|\W+" + _CODE + r")|\b" + _BEFORE + _GAP + r"статус|\bstatus\b(?:" + _GAP + r"(?:code|" + _ANSWER + r")|\W+" + _CODE + r")"
                      r"|\b" + _BEFORE + _GAP + r"status\b|код\w{0,12} (?:ответа|отказа|ошибки)|HTTP-код|какой код|4xx|каким (?:ответом|кодом)", re.IGNORECASE)
 # a status of an answer: the word «статус» stands by a word of an answer or by its number; a status of a thing («статус заказа») is no theme
@@ -187,4 +190,4 @@ def question_theme(note: Note) -> str:
 def says_5xx(text: Any) -> bool:
     """Whether *text* says that the code answers with a status 5xx: a status word or a verb of answering, then the number, alone or in a list of codes («код отвечает 500», «404 или 500»).
     A measure, a count and a denied number are none («лимит 500 символов», «даёт 5 мс, а не 500»)."""
-    return _FIVE.search(_DENIED.sub(r"\1", str(text)[:LINE_LIMIT])) is not None
+    return _FIVE.search(_DENIED.sub(r"\1 000", str(text)[:LINE_LIMIT])) is not None  # a denied list stays one word, no code: nothing from afar is drawn to a word of an answer
