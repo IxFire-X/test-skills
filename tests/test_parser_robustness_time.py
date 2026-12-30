@@ -920,7 +920,7 @@ def run():
 
 
 def test_the_headings_of_openspec_are_read_in_one_pass() -> None:  # covers: openspec_headings.headings, renames, left_out; _FENCE _CLOSING _SECTION _REQUIREMENT _SCENARIO _OTHER _BODY_END _SCENARIO_WORD _BULLET _PAIR _LEGACY _LEGACY_PAIR, _opens
-    # covers: _BLANK _INDENT _ODD_OPERATION _ODD_REQUIREMENT _ODD_SCENARIO _ODD_OTHER _ODD_PAIR _NORM _REASON _WORDS _CALLS _CALLED_HEADING _CALLED_LINE _A_SCENARIO _ITEM _STRICT _SOUGHT
+    # covers: _BLANK _INDENT _ODD_OPERATION _ODD_REQUIREMENT _ODD_SCENARIO _ODD_OTHER _ODD_PAIR _NORM _REASON _WORDS
     _time(r"""
 import hashlib
 from tools.build_context import _openspec_rows
@@ -932,10 +932,6 @@ texts = ["```x\n" * (n // 5), "".join("`" * k + "x\n" for k in range(440, 2, -1)
          "## REMOVED Requirements\n- " + " " * n + "x", "## RENAMED Requirements\n- FROM:" + " " * n + "x", "## RENAMED Requirements\nFROM: `### Requirement: a" + " " * n + "x",
          "##REMOVED Requirements" + ": " * (n // 2) + "x", "##\u00a0Requirement" + " " * n, " ###" + "\u00a0" * n + "x", "## Scenario" + " " * n + "x", "<!--\n" * (n // 5), "<!--\n" * (n // 5) + "-->",
          "```\n### Requirement: a\n" * (n // 25) + "```x\n", "## REMOVED Requirements\n" + "_" * n + "a", "## RENAMED Requirements\n" + "*" * n + "x", "## Notes\n" + "дол" * (n // 3)]
-texts += ["#### Requirement" + " " * n + "x", "#### Requirement " + "1" * n + "x", "**Requirement " + " " * n + "x", "- " + " " * n + "Requirement" + " " * n + "x", "R" + "1" * n + "x", " " * n + "1. SHALL",
-          "## Requirements\n" + "### Notes\n" * (n // 11), "## Notes\n" + "### x\n" * (n // 7) + "#### y\n", "## Requirements\n" + "SHALL\n" * (n // 6), "## Requirements\n" + "- SHALL\n\n" * (n // 10),
-          "## Purpose\n" + "text\n\n" * (n // 7), "#### Scenario:\n- x\n" * (n // 20),
-          "## Requirements\n" + "обязател" * (n // 8), "## Requirements\n" + "обязан" * (n // 6), "## Requirements\n" + "a) " * (n // 3), "## Requirements\n" + "a)\n" * (n // 3), "## Requirements\n" + "#### x\n" * (n // 7)]
 def entry(path, text):
     return {"path": path, "sha256": "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest(), "content": text}
 entries = [entry("openspec/specs/a/spec.md", "## Requirements\n###" + " " * n + "Requirement: A\nA.\n"),
@@ -951,6 +947,25 @@ def run():
     blank = "## RENAMED Requirements" + "\n" * n + "x"  # what 0.10.1 read n squared
     renames(blank, headings(blank, True), 0, True)
     _openspec_rows(entries)
+""", 4.0)
+
+
+def test_the_places_like_a_requirement_are_found_in_one_pass() -> None:  # covers: openspec_headings.headings, renames, left_out on the shapes a rule of a place reads; _CALLS _CALLED_HEADING _CALLED_LINE _A_SCENARIO _ITEM _STRICT _SOUGHT
+    _time(r"""
+from tools.openspec_headings import headings, left_out, renames
+n = 100_000
+texts = ["#### Requirement" + " " * n + "x", "#### Requirement " + "1" * n + "x", "**Requirement " + " " * n + "x", "- " + " " * n + "Requirement" + " " * n + "x", "R" + "1" * n + "x", " " * n + "1. SHALL",
+          "## Requirements\n" + "### Notes\n" * (n // 11), "## Notes\n" + "### x\n" * (n // 7) + "#### y\n", "## Requirements\n" + "SHALL\n" * (n // 6), "## Requirements\n" + "- SHALL\n\n" * (n // 10),
+          "## Purpose\n" + "text\n\n" * (n // 7), "#### Scenario:\n- x\n" * (n // 20),
+          "## Requirements\n" + "обязател" * (n // 8), "## Requirements\n" + "обязан" * (n // 6), "## Requirements\n" + "a) " * (n // 3), "## Requirements\n" + "a)\n" * (n // 3), "## Requirements\n" + "#### x\n" * (n // 7)]
+def run():
+    for text in texts:
+        found = headings(text)
+        left_out(text, found, True)
+        left_out(text, found, False)
+        for index, item in enumerate(found):
+            if item.kind == "section":
+                renames(text, found, index)
 """, 4.0)
 
 
