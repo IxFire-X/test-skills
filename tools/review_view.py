@@ -666,7 +666,7 @@ def _as_first(case: Mapping[str, Any], first: Mapping[str, Any], lines: list[str
     return lines
 
 
-def _group_lines(group: Mapping[str, Any], actions: Mapping[str, str], apart: bool) -> list[str]:
+def _group_lines(group: Mapping[str, Any], actions: Mapping[str, str], apart: bool = True) -> list[str]:
     """The lines of a group once — ``<параметр>`` where its cases differ — and a row per case ID.  Each place where they differ has its own cell; where there is more than one,
     the lines name the place.  Not *apart* (a set built before ``PLACES_APART``): one slot in a line, one cell for the values and one for the expected results."""
     cases, parameter = group["cases"], group["parameter"]
