@@ -580,19 +580,23 @@ def _scan_request(args: Any) -> dict[str, Any]:
 
 
 def _request_key(project: Path, request: Mapping[str, Any]) -> tuple[Any, ...]:
-    """The same request: the module (resolved by .skillsrc when not given), the --docs paths, the --target folder, the requested profile, the
+    """The same request: the module (resolved by .skillsrc when not given), the --docs paths, the folder --target names (however it is named), the requested profile, the
     --reference and the --cases CSV; a request without --target or --cases (and every journal of an earlier version) has ``None``."""
-    module = request.get("module")
+    from tools.skillsrc_manifest import load_skillsrc, normalize_skillsrc
+
+    module, target = request.get("module"), request.get("target") or None
     if module is None:
         try:
-            from tools.skillsrc_manifest import load_skillsrc, normalize_skillsrc
-
             modules = normalize_skillsrc(load_skillsrc(project / ".skillsrc"))["modules"]
             module = modules[0].get("id") if len(modules) == 1 else None
         except Exception:  # an unreadable .skillsrc: the scan itself will say so
             module = None
     docs = [relative_to_project(project, raw) for raw in request.get("docs") or []]
-    target = relative_to_project(project, request["target"]) if request.get("target") else None  # from the root of the module, which is in the key: only the form of the path is made one
+    if target:
+        try:  # the folder the scan of this request takes (init_skillsrc.target_in_module): «app», «./app» and «backend/app» of one module are one
+            target = _target_path(project, _resolve_scan_module(project, module, load_skillsrc(project / ".skillsrc"))[0], target)
+        except Exception:  # a stored request whose module or folder is gone: by its words
+            target = relative_to_project(project, target)
     cases = relative_to_project(project, request["cases"]) if request.get("cases") else None
     check = (request["check"],) if request.get("check") else ()  # a check is another request than the generation from the same files
     of_complement = (request["complement"].get("run_id"),) if request.get("complement") else ()  # and a complement of another run

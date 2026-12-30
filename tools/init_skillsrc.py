@@ -11,7 +11,7 @@ import sys
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Iterable, Mapping
 
-from tools.command_text import command_token, printed_or, printed
+from tools.command_text import HostStop, command_token, printed_or, printed
 from tools.digests import digest_bytes as _digest
 from tools.names import ADDED_FOR_TESTS, PROFILE_CASES_ONLY, profile_named, profile_word
 
@@ -505,11 +505,15 @@ resolve_explicit_target = _resolve_explicit_target  # public name for the plan o
 def target_in_module(project: Path, module_root: Path, code: str) -> Path:
     """The folder or file of a module that ``--target`` names, resolved; ``ValueError`` says why there is none.  It is read from the root of the module and, where nothing lies
     there, from the root of the project (as a person copies it), inside the module alone.  «.», «./» and the root of the module are the whole module.  No absolute path, no
-    ``..``, no link."""
+    ``..``, no name of dots and spaces alone (Windows cuts them off: it would be the folder above), no link — on the way to the module too."""
     portable = code.replace("\\", "/").strip()
     parts = PurePosixPath(portable).parts
     if not portable or PureWindowsPath(portable).anchor or ".." in parts or ":" in portable:
         raise ValueError("target must stay inside selected module: name it from the root of the module or of the project, not by a drive or a leading slash, like src")
+    if not all(part.strip(". ") for part in parts):
+        raise ValueError("target is no name of a folder or a file: only dots and spaces")
+    if through_link(project, module_root):  # asked before resolve(), which would follow it
+        raise ValueError("selected module lies behind a reparse point")
     project, module_root = project.resolve(), module_root.resolve()
     found = module_root.joinpath(*parts)
     if not (through_link(module_root, found) or found.exists()):
@@ -1229,6 +1233,23 @@ def _ensure_skillsrc(project_dir: Path, answers: Mapping[str, str], write: bool,
     return _receipt(reconciled["status"], root, True, actual_modules, [], [], fingerprint, read_back=read_back)
 
 
+def _named_input(value: str, project: Path) -> tuple[Path, str]:
+    """The file of ``--answers`` or ``--replacement-approval`` and the words a printed command names it by.  A relative one is read from the root of the project and, where
+    nothing lies there, from the working folder (as a shell completes it), inside the project in both; read from the working folder, the command names it whole."""
+    from tools.output_guard import OutputRefused
+    from tools.run_store import input_file
+
+    try:  # by its text, then inside the project, before it is opened
+        return input_file(value, project, base=project), value
+    except (FileNotFoundError, NotADirectoryError):  # nothing lies there; a link or a folder that does is refused above
+        pass
+    try:
+        found = input_file(value, project)
+    except (FileNotFoundError, NotADirectoryError, OutputRefused):
+        raise ValueError(f"{value}: no file of the project is named so from the root of the project or from the working folder") from None
+    return found, str(found)
+
+
 def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -1237,18 +1258,28 @@ def main() -> int:
     parser = JsonArgumentParser(); parser.add_argument("--project", required=True); parser.add_argument("--write", action="store_true"); parser.add_argument("--answers"); parser.add_argument("--module"); parser.add_argument("--profile", type=profile_named, metavar="{cases-only,cases-and-autotests}"); parser.add_argument("--target"); parser.add_argument("--replacement-approval"); parser.add_argument("--immutable-evidence-dir"); parser.add_argument("--output")
     args = parser.parse_args(); root = Path(args.project)
     output_target: ConfinedOutputTarget | None = None
+    reading, answers, answers_named, approval = "", {}, None, None  # reading: the flag whose file is being read, said in the refusal
     try:
-        from tools.run_store import input_file
-
-        answers = {} if not args.answers else load_json_strict(input_file(args.answers, root, base=root))  # a relative one from --project, inside it, judged before it is opened
+        if args.answers:
+            reading = "--answers"
+            found, answers_named = _named_input(args.answers, root)
+            answers = load_json_strict(found)
         if not isinstance(answers, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in answers.items()): raise ValueError("answers must be a string mapping")
-        approval = None if not args.replacement_approval else load_json_strict(input_file(args.replacement_approval, root, base=root))
+        if args.replacement_approval:
+            reading = "--replacement-approval"
+            approval = load_json_strict(_named_input(args.replacement_approval, root)[0])
         if approval is not None and not isinstance(approval, dict): raise ValueError("replacement approval must be an object")
+        reading = ""
         if not root.is_dir(): raise ValueError("--project does not exist")
         if args.output:
             output_target = acquire_confined_output(root, args.output)
     except (OSError, StrictJsonError, ValueError) as error:
-        print(json.dumps({"status": "error", "errors": [_sanitize(str(error))]}, ensure_ascii=False)); return 2
+        refused = {"status": "error", "errors": [_sanitize(str(error))]}
+        if reading:
+            name = "answers.json" if reading == "--answers" else "approval.json"
+            refused.update(message=f"файл {reading} не принят: нужен JSON-объект в обычном файле внутри проекта (путь — от корня проекта, от рабочей папки или полный)",
+                           fix=f"положите файл внутри проекта (например .pilot-runs/init/{name}) и повторите с {reading} .pilot-runs/init/{name}")
+        print(json.dumps(refused, ensure_ascii=False)); return 2
     try:
         report = ensure_skillsrc(root, answers, args.write, replacement_approval=approval, immutable_evidence_dir=Path(args.immutable_evidence_dir) if args.immutable_evidence_dir else None, selected_module=args.module,
                                  autotests=args.profile != PROFILE_CASES_ONLY, code=args.target)
@@ -1268,8 +1299,11 @@ def main() -> int:
             output_target.close()
     if public_report["status"] == "needs_input" and public_report.get("questions") and "fix" not in public_report:
         to_replace = [question.get("id") for question in public_report["questions"]] == ["skillsrc:replace"] and report.get("proposal")
-        public_report["fix"] = (replacement_hint(root, report["proposal"], args.module, args.profile != PROFILE_CASES_ONLY, args.target, args.answers) if to_replace
-                                else answers_hint(root, public_report["questions"], args.module, args.profile != PROFILE_CASES_ONLY, args.target))
+        try:
+            public_report["fix"] = (replacement_hint(root, report["proposal"], args.module, args.profile != PROFILE_CASES_ONLY, args.target, answers_named) if to_replace
+                                    else answers_hint(root, public_report["questions"], args.module, args.profile != PROFILE_CASES_ONLY, args.target))
+        except HostStop as stop:  # a path of the command cannot be printed: the refusal of scan, which would not take the project either
+            print(json.dumps({"status": "error", "errors": [stop.code], "message": str(stop), "fix": stop.fix}, ensure_ascii=False, indent=2)); return 2
     print(json.dumps(public_report, ensure_ascii=False, indent=2))
     return 0 if public_report["status"] in {"preview", "created", "updated", "unchanged"} else 3 if public_report["status"] in {"needs_input", "conflict"} else int(report.get("_exit_code", 1))
 
