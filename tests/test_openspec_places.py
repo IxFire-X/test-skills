@@ -78,6 +78,11 @@ ORDINARY = {
     "a change of two requirements": (SPEC, ADDED + "### Requirement: Telex\nThe system SHALL telex.\n\n" + SCENARIO, []),
     "a change that rewrites a requirement": (SPEC, ADDED.replace("## ADDED", "## MODIFIED").replace("Search", "Create"), []),
     "a change with a title": (SPEC, "# owners, the next step\n\n" + ADDED, []),
+    "an intro with a small word of a rule": (SPEC.replace("## Requirements\n", "## Requirements\nРаздел следует читать вместе со словарём.\n"), "", [_loose(2, "Раздел следует читать вместе со словарём.")]),
+    "an intro that says must in small letters": (SPEC.replace("## Requirements\n", "## Requirements\nEach requirement below must be read with the glossary.\n"), "",
+                                                 [_loose(2, "Each requirement below must be read with the glossary.")]),
+    "an intro of a change with a word of need": (SPEC, ADDED.replace("## ADDED Requirements\n", "## ADDED Requirements\nНеобходимо для задачи поиска.\n"),
+                                                 [f"{ADD}:2 — не прочитано: строка 2 «Необходимо для задачи поиска.» (текст вне требований, кейсов по нему не будет)"]),
     "a scenario of another level": (SPEC + "##### Scenario: Deep\n- WHEN x\n", "", [f"{BASE}:12 — не прочитано: строка 12 «##### Scenario: Deep» (сценарий пишется «#### Scenario: <имя>»)"]),
     "an empty scenario": (SPEC + "#### Scenario: Nothing\n", "", [f"{BASE}:12 — не прочитано: строка 12 «#### Scenario: Nothing» (пустой сценарий, под ним ни строки)"]),
 }
@@ -123,6 +128,8 @@ UNREAD = {
     "headings of prose under Requirements": ("## Requirements\n\n### Запись на визит\nВладелец записывает.\n\n### Отмена визита\nВладелец отменяет.\n", "", 2, "«### Отмена визита»"),
     "a subsection of notes under Requirements": (SPEC + "### Notes\nSee the wiki.\n", "", 1, "«### Notes»"),
     "a list of small must and shall": ("## Requirements\n\n- A pet must have a name.\n- A pet shall have an owner.\n", "", 2, "«- A pet shall have an owner.»"),
+    "a list of what is forbidden": ("## Requirements\n\n- Двойной вход запрещено оставлять открытым.\n- Удаление чужой записи запрещается.\n- Менять номер нельзя.\n", "", 3, "«- Менять номер нельзя.»"),
+    "a row of a table that forbids": ("## Requirements\n\n| Что | Правило |\n|---|---|\n| Номер | нельзя менять |\n", "", 1, "«| Номер | нельзя менять |»"),
     "a list of Russian words": ("## Requirements\n\n- Имя обязательно.\n- Врач обязан ответить.\n- Вес необходимо хранить.\n- Пол следует указывать.\n- Код требуется.\n", "", 5, "«- Код требуется.»"),
     "a table of Russian words": ("## Requirements\n\n| Поле | Правило |\n|---|---|\n| Имя | обязано быть |\n| Вес | обязательно |\n", "", 2, "«| Вес | обязательно |»"),
     "an introductory sentence with «должна»": ("## Requirements\n\nНиже то, что должна уметь система.\n" + SPEC.split("## Requirements\n", 1)[1], "", 1, "«Ниже то, что должна уметь система.»"),
@@ -185,14 +192,15 @@ def _rows(*lines: int, **words: str) -> list[dict]:
     return [{"line": line, "kind": "loose", **({"words": words[f"w{line}"]} if f"w{line}" in words else {})} for line in lines]
 
 
+def _rows(*lines: int) -> list[dict]:
+    return [{"line": line, "kind": "loose"} for line in lines]
+
+
 @pytest.mark.parametrize(("unread", "words"), [
     ({"a/spec.md": _rows(3), "b/spec.md": _rows(4, 9)}, "в файлах OpenSpec не прочитано мест, похожих на требование: 3, кейсов по ним нет (a/spec.md — строка 3; b/spec.md — строки 4, 9)"),
     ({"a/spec.md": _rows(*range(1, 13))}, "в файлах OpenSpec не прочитано мест, похожих на требование: 12, кейсов по ним нет (a/spec.md — строки 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 и ещё 2)"),
-    ({"a/spec.md": _rows(2, 3, 4, 5, w2="A", w3="B", w4="C", w5="D")}, "в файлах OpenSpec не прочитано мест, похожих на требование: 4, кейсов по ним нет (a/spec.md — строка 2 «A», строка 3 «B», строка 4 «C», ещё строка 5)"),
-    ({"a/spec.md": _rows(1, w1="<img src=x> [go](https://x.test) `a` **b** | c")},
-     "в файлах OpenSpec не прочитано мест, похожих на требование: 1, кейсов по ним нет (a/spec.md — строка 1 «‹img src=x› (go)(https:⁄⁄x.test) 'a' ∗∗b∗∗ ¦ c»)"),
-    ("unknown", "непрочитанные места в файлах OpenSpec в этом прогоне не считались"),
-], ids=["two files", "more lines than are listed", "words of the first three", "no markup of the document", "not known"])
+    ("unknown", "непрочитанные места в файлах OpenSpec в этом прогоне не считались: прогон начат прежней версией пакета, новый прогон их посчитает"),
+], ids=["two files", "more lines than are listed", "not known"])
 def test_a_place_that_is_not_read_keeps_the_words_of_every_requirement_out(unread, words: str) -> None:
     facts = {**FINE, "openspec_unread": unread}
     said = set_trust.said(set_trust.reasons(facts, EMPTY), facts["review_canaries"])
@@ -228,8 +236,9 @@ def test_the_scan_says_how_many_places_are_not_read_and_the_report_keeps_the_fil
     scan, report = _scanned(tmp_path, monkeypatch, "## Requirements\n\n1. A pet SHALL have a name.\n2. A pet SHALL have an owner.\n")
     said = scan["human_summary"]
     assert "не прочитано мест, похожих на требование: 2, кейсов по ним не будет" in said and f"{PETS}:3 — не прочитано: строка 3" in said and "2. A pet SHALL have an owner." in said
-    assert report["openspec_unread"][PETS] == [{"line": 3, "kind": "loose", "words": "1. A pet SHALL have a name."}, {"line": 4, "kind": "loose", "words": "2. A pet SHALL have an owner."}] and not set_trust.covered(report)
-    assert _manifest(scan)["openspec_unread"] == {PETS: [{"line": 3, "kind": "loose"}, {"line": 4, "kind": "loose"}]}  # no text of the document in the record
+    assert report["openspec_unread"] == _manifest(scan)["openspec_unread"] == {PETS: [{"line": 3, "kind": "loose"}, {"line": 4, "kind": "loose"}]} and not set_trust.covered(report)
+    said = (Path(scan["run_root"]) / "report.md").read_text(encoding="utf-8")
+    assert f"{PETS} — строки 3, 4)" in said and "A pet SHALL" not in said + json.dumps(report, ensure_ascii=False)  # the report leaves the machine: no words of a document
 
 
 def test_a_section_docs_names_has_its_places_counted_at_scan_and_in_the_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -245,8 +254,7 @@ def test_the_number_is_of_the_run_whatever_becomes_of_the_file(tmp_path: Path, m
     scan, _before = _scanned(tmp_path, monkeypatch, TWO_PLACES)
     project = tmp_path / "project"
     (project / PETS).unlink() if after is None else write_source(project, PETS, after)
-    report = _report(project, scan)
-    assert _kept(report) == {PETS: [3, 4]} and not any("words" in row for row in report["openspec_unread"][PETS])
+    assert _kept(_report(project, scan)) == {PETS: [3, 4]}
 
 
 def test_a_run_that_has_no_record_of_the_places_does_not_say_every_requirement(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -254,6 +262,25 @@ def test_a_run_that_has_no_record_of_the_places_does_not_say_every_requirement(t
     monkeypatch.setattr(run_journal, "create_scan_run", lambda *given: made(*given[:6]))  # as a package before this one made it
     _scan, report = _scanned(tmp_path, monkeypatch, SPEC)
     assert report["openspec_unread"] == "unknown" and not set_trust.covered(report)
+
+
+def test_a_record_that_cannot_be_read_is_not_known_and_not_none(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    scan, _report_of_it = _scanned(tmp_path, monkeypatch, SPEC)
+
+    def broken(_root: Path) -> dict:
+        raise OSError("the file is taken")
+
+    monkeypatch.setattr(model_steps, "read_run", broken)
+    assert model_steps.openspec_unread_places(Path(scan["run_root"]), "0" * 32) == "unknown"
+
+
+def test_a_run_of_a_defect_has_no_record_and_says_nothing_of_places(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = csv_project(tmp_path)
+    write_source(project, PETS, TWO_PLACES)
+    write_source(project, "tasks/BUG-1.md", "# BUG-1\n\nThe name of a pet is lost on save.\n")
+    code, scan = csv_scan(project, monkeypatch, cases=None, defect="tasks/BUG-1.md", docs=["openspec/specs"])
+    assert code == 0, scan
+    assert "openspec_unread" not in _manifest(scan) and "openspec_unread" not in _report(project, scan) and "не прочитано мест" not in scan.get("human_summary", "")
 
 
 def test_a_file_docs_does_not_name_has_no_place_counted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

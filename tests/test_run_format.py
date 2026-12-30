@@ -64,6 +64,32 @@ def test_a_run_of_another_format_is_refused_with_the_scan_of_its_request(tmp_pat
     assert " scan " in refused.value.fix and "--docs \"docs/req.md\"" in refused.value.fix and refused.value.fix.endswith("--new-run")
 
 
+@pytest.mark.parametrize("number", [1, 4, "3", None], ids=["an earlier one", "a later one", "not a number", "none"])
+def test_a_format_that_is_not_read_is_refused_as_before(tmp_path: Path, number: object) -> None:
+    run = create_scan_run(tmp_path, "cases-only-v1", {"request_id": "r", "execution_requested": False}, REQUEST)
+    manifest = {**run["manifest"], "run_format": number}
+    del manifest["digest"]
+    _put(Path(run["run_root"]) / "run-manifest.json", manifest)
+    with pytest.raises(JournalRefusal) as refused:
+        run_store.read_run(Path(run["run_root"]))
+    assert refused.value.code == "RUN_FORMAT_OLD"
+
+
+def test_a_new_run_is_written_in_format_three_and_one_of_format_two_is_read(tmp_path: Path) -> None:
+    run = create_scan_run(tmp_path, "cases-only-v1", {"request_id": "r", "execution_requested": False}, REQUEST)
+    assert run["manifest"]["run_format"] == 3
+    root = Path(run["run_root"])
+    manifest = {**run["manifest"], "run_format": 2}
+    del manifest["digest"]
+    _put(root / "run-manifest.json", manifest)
+    journal = sorted((root / "events").glob("*.json"))[0]
+    first = json.loads(journal.read_bytes())
+    first["artifact_digest"] = json.loads((root / "run-manifest.json").read_bytes())["digest"]
+    del first["digest"]
+    (root / "events.jsonl").write_bytes(_put(journal, first))
+    assert run_store.read_run(root)["manifest"]["run_format"] == 2
+
+
 def test_the_words_of_a_run_of_another_format_are_the_approved_ones(tmp_path: Path) -> None:
     root = _earlier_run(tmp_path, ("ATTEMPT_CREATED",))
     _put(root / "attempts" / f"{ATTEMPT}.json", {"attempt_id": ATTEMPT})
