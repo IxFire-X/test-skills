@@ -1,5 +1,5 @@
 """A number is a code of an answer where it stands by a word of an answer (not more than four words between), alone or in a list of codes (a comma, «/», «или», «и», «либо»).  It is none where
-it is denied («не 500», «вместо 500», the whole list after that word), nor where a unit of measure or a counted thing follows it; another number between the word and the code takes nothing away.  ``tools.marker_notes``: ``says_5xx`` (one such question stops a run) and the number of ``question_theme``."""
+it is denied: the number right after «не» or «вместо», the end of its range («500-599») and the numbers tied to it by «/», «или», «и», «либо» (a comma ties only in a list that ends with such a word), nor where a unit of measure or a counted thing follows it; another number between the word and the code takes nothing away.  ``tools.marker_notes``: ``says_5xx`` (one such question stops a run) and the number of ``question_theme``."""
 import pytest
 
 from tools import marker_notes, scope_pause
@@ -48,6 +48,15 @@ CODES = [
     "возвращает 400, 401, 403, 404 или 500",  # a list longer than the words between
     "возвращает 400, 401, 403, 404 и 500",
     "ответы: 200, 201, 204, 400, 401, 403, 404, 500",
+    "ответ вместо 201, 500",  # a comma after a denied number goes on with the denial only in a list that ends with a conjunction
+    "отвечает вместо 201, 500",
+    "ответ не 404, 500",
+    "статус не 200, 500",
+    "ответ не 400/404, 500",
+    "ответ не 400 или 404, 500",
+    "ответ не 400, 404 или 422, 500",
+    "отвечает 200, а не 404, 500",  # doubtful: it stops
+    "ответ не 200 - 500",  # a dash with blanks sets against, it is no range
 ]
 
 NOT_CODES = [
@@ -106,12 +115,32 @@ NOT_CODES_NOW = [  # read as a code before
 ]
 
 
+DENIED = [
+    "ответ не 400, 404 или 500",
+    "ответ не 400, 404 и 500",
+    "отвечает не 400, 404",
+    "отвечает 200, а не 404, 500 или 503",
+    "статус не 404/500",
+    "статус не 404 либо 500",
+    "ответ не 500-599",  # a denied range
+    "статус не 500–599",
+    "коды ответа не 500-599, а 400-499",
+    "ответ не 400-499 или 500-599",
+    "ответ не 404. Лимит очереди задач 500",  # a denied number stays a word: no code from afar is drawn in
+    "ответ НЕ 500",
+    "ответ Вместо 500 пуст",
+    "ответ не  500",
+    "ответ не\t500",
+    "ответ не\n500",
+]
+
+
 @pytest.mark.parametrize("text", CODES)
 def test_a_code_of_an_answer_is_read(text: str) -> None:
     assert marker_notes.says_5xx(text) is True
 
 
-@pytest.mark.parametrize("text", NOT_CODES + NOT_CODES_NOW)
+@pytest.mark.parametrize("text", NOT_CODES + NOT_CODES_NOW + DENIED)
 def test_a_number_that_is_no_code_is_not_read(text: str) -> None:
     assert marker_notes.says_5xx(text) is False
 
