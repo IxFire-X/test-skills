@@ -332,10 +332,20 @@ def run():
 """, 1.0)
 
 
-def test_the_mark_of_a_setup_over_long_texts() -> None:  # covers: _PLAIN, _PLAIN_PAIR, _ROWS, _note
+def test_the_mark_of_a_setup_over_long_texts() -> None:  # covers: _PLAIN, _PLAIN_PAIR, _note
     _time(r"""
 from tools.quarantine import _note
-texts = ["expected: 1 " * 20_000, "expected" + " " * 200_000 + "1", "expected: " + "1" * 200_000, "rows TC-a" + "+TC-a" * 50_000, "rows TC-" + "a." * 100_000 + "+", "status code" + " " * 200_000, "SETUP-1 " + "_" * 300_000, "failed: HTTP " * 20_000, "failed: HTTP 500" + "0" * 300_000, "body" * 80_000, "SETUP-" * 50_000]
+texts = ["expected: 1 " * 20_000, "expected" + " " * 200_000 + "1", "expected: " + "1" * 200_000, "status code" + " " * 200_000]
+def run():
+    for text in texts:
+        _note("SETUP-1", text)
+""", 1.0)
+
+
+def test_the_mark_of_a_setup_over_long_rows_refs_and_bodies() -> None:  # covers: _ROWS, _note
+    _time(r"""
+from tools.quarantine import _note
+texts = ["rows TC-a" + "+TC-a" * 50_000, "rows TC-" + "a." * 100_000 + "+", "SETUP-1 " + "_" * 300_000, "failed: HTTP " * 20_000, "failed: HTTP 500" + "0" * 300_000, "body" * 80_000, "SETUP-" * 50_000]
 def run():
     for text in texts:
         _note("SETUP-1", text)
@@ -1303,11 +1313,20 @@ def run():
 """, 2.0)
 
 
-def test_the_code_of_an_answer_among_many_ports_and_times() -> None:  # covers: quarantine.answer_codes, _PORT_BEFORE, _TIME_BEFORE, _TIME_UNIT, _CODE
+def test_the_code_of_an_answer_among_many_ports() -> None:  # covers: quarantine.answer_codes, _PORT_BEFORE, _CODE
     _time(r"""
 from tools.quarantine import answer_codes
 def run():
-    for piece in ("https://stand:443 ", "timeout=300 ", "a.a.a:443 ", "('" + "a" * 90 + "', 443", "300" + " " * 50, "a-" * 50 + ":443 to "):
+    for piece in ("https://stand:443 ", "a.a.a:443 ", "('" + "a" * 90 + "', 443", "a-" * 50 + ":443 to "):
+        answer_codes(piece * 20_000)
+""", 4.0)
+
+
+def test_the_code_of_an_answer_among_many_times_and_in_long_words() -> None:  # covers: quarantine.answer_codes, _TIME_BEFORE, _TIME_UNIT, _PORT_BEFORE
+    _time(r"""
+from tools.quarantine import answer_codes
+def run():
+    for piece in ("timeout=300 ", "300" + " " * 50):
         answer_codes(piece * 20_000)
     for text in ("a." * 200_000 + ":443", "to " * 100_000 + ":443", "timeout" * 50_000 + " 300", "(" * 200_000 + "', 443"):
         answer_codes(text)
