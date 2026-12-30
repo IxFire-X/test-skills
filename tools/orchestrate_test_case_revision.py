@@ -121,7 +121,7 @@ def _run_setting(run_root: Path, candidate: Mapping[str, Any], output_dir: str |
     review has those of today.  The set the review ends in is built by them."""
     today: tuple[str, tuple[str, str] | None, Any] = (_PROFILE, _naming(run_root), PRINTED_NOW)
     if bound is not None:
-        before = [(_PROFILE, today[1], shown) for shown in (LINES_COUNTED, MARKS_KEPT, NUMBERS_FOLDED, True, False)]  # a run begun before the arrays were put together, before the lists were numbered, before the run label was kept, before the numbers were folded, before the data of a setup was shown
+        before = [(_PROFILE, today[1], shown) for shown in (PARTS_SHOWN, LINES_COUNTED, MARKS_KEPT, NUMBERS_FOLDED, True, False)]  # a run begun before the places of a group stood apart, before the arrays were put together, before the lists were numbered, before the run label was kept, before the numbers were folded, before the data of a setup was shown
         for profile, naming, shown in (today, *before, *((older, None, False) for older in sorted(_PROFILES - {_PROFILE}))):  # the digest names them: which one is tried first changes nothing
             stays = stays_in_zephyr(run_root, attempt_id, shown)
             if _receipt_digest(planned_receipt(_plain(candidate), output_dir, profile, mode_b=mode_b, naming=naming, setup_shown=shown, stays=stays)) == bound:
@@ -518,7 +518,7 @@ def answer_outcome(run_root: Path, attempt_id: str, report: Mapping[str, Any]) -
 
 def run_shown(run_root: Path, attempt_id: str, document: Mapping[str, Any]) -> Any:
     """``setup_shown`` the files of the run were built by, so its numbers «ТК-n» stay those of its files: of the accepted set; else of the review opened for it; else of today.
-    Where the rule changes no number of *document*, the journal is not read: this is no rule to build a file by."""
+    A document without a parameter group is numbered alike by every rule: the journal is not read, and this is no rule to build a file of an older set by."""
     from tools.case_projections import mark_matters  # the module of the files is loaded where a number is asked for
     from tools.accepted_set import read_effective_canonical_if_present  # a reader of the records of the journal: loaded where the mark is asked for
     from tools.review_ledger import read_reviewer_session_ledger  # the same

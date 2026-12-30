@@ -42,7 +42,8 @@ from tools.names import one_line
 from tools.reference_match import reference_match
 from tools.secret_rules import shown_words
 from tools.style_samples import hint_lines as style_hint_lines
-from tools.case_projections import SLOT, cut_places, escape_inline, named_slots, numbered_slots, place_names, place_of, said_middle, shown_groups, template_texts, told_apart
+from tools.case_projections import (PLACES_APART, PRINTED_NOW, SLOT, cut_places, escape_inline, named_slots, numbered_slots, place_names, place_of, said_middle, shown_groups,
+                                    template_texts, told_apart)
 from tools.run_store import project_of
 
 VIEW_VERSION = "review-view-v2"
@@ -530,7 +531,7 @@ def render(document: Mapping[str, Any], profile: str = "review", groups: Mapping
            basis: Mapping[str, Any] | None = None, moved: Iterable[tuple[str, str, str]] = (),
            style: Mapping[str, Sequence[str]] | None = None, human: Collection[str] | None = None, only: Collection[str] | None = None,
            carried: Mapping[str, Sequence[str]] | None = None, unmet: Sequence[Mapping[str, Any]] = (), carry: Mapping[str, Any] | None = None,
-           questions: Sequence[Mapping[str, Any]] = ()) -> bytes:
+           questions: Sequence[Mapping[str, Any]] = (), mark: Any = None) -> bytes:
     """The deterministic view of a valid canonical document: ``review`` for the reviewer, ``autotest`` for the
     automation generator. With the requirement *groups* (and *batches*) the review view adds ``CV_NO_END_TO_END``;
     without them the bytes are the same as before. With the map of *existing* project tests the hints add
@@ -546,7 +547,8 @@ def render(document: Mapping[str, Any], profile: str = "review", groups: Mapping
     ``CV_CARRIED_KIND``, ``CV_CARRIED_COUNT``; none, the same bytes.
     *carry* — what the receipt of a repeat says to the reviewer (``carry.review_facts``): the requirements an operation rested on, the line of a repeat
     (``CV_CARRIED_CHANGED``), the line of a list that was not built; none, the same bytes.
-    *questions* — the ``analyst_questions`` of the generator: the block of the requirements without a case shows each with its question and its line of the document; none such, the same bytes."""
+    *questions* — the ``analyst_questions`` of the generator: the block of the requirements without a case shows each with its question and its line of the document; none such, the same bytes.
+    *mark* — ``setup_shown`` of the set the view belongs to, today's where none is given: a set built before ``PLACES_APART`` keeps the bytes of its view."""
     if profile not in PROFILES:
         raise ValueError(f"unknown view profile: {profile}")
     real = document if basis is None else basis
@@ -593,11 +595,12 @@ def render(document: Mapping[str, Any], profile: str = "review", groups: Mapping
         "## Кейсы",
     ]
     actions = {row["capability_id"]: row["action"] for row in document.get("operation_capabilities") or []}
-    groups = {group["cases"][0]["case_id"]: group for group in shown_groups(document, True) if told_apart(group["cases"])}
+    apart = (PRINTED_NOW if mark is None else mark or 0) >= PLACES_APART
+    groups = {group["cases"][0]["case_id"]: group for group in shown_groups(document, True) if not apart or told_apart(group["cases"])}
     folded = {case["case_id"] for group in groups.values() for case in group["cases"][1:]}
     for case in document["test_cases"]:
         if case["case_id"] in groups:
-            lines += _group_lines(groups[case["case_id"]], actions)
+            lines += _group_lines(groups[case["case_id"]], actions, apart)
         elif case["case_id"] not in folded:
             lines += ["", f"### {case['case_id']} {case['title']}", *_case_lines(case, actions)]
     head, found, body = ("\n".join(lines) + "\n").partition("\n## Исходные требования\n")
@@ -663,20 +666,20 @@ def _as_first(case: Mapping[str, Any], first: Mapping[str, Any], lines: list[str
     return lines
 
 
-def _group_lines(group: Mapping[str, Any], actions: Mapping[str, str]) -> list[str]:
+def _group_lines(group: Mapping[str, Any], actions: Mapping[str, str], apart: bool) -> list[str]:
     """The lines of a group once — ``<параметр>`` where its cases differ — and a row per case ID.  Each place where they differ has its own cell; where there is more than one,
-    the lines name the place."""
+    the lines name the place.  Not *apart* (a set built before ``PLACES_APART``): one slot in a line, one cell for the values and one for the expected results."""
     cases, parameter = group["cases"], group["parameter"]
     per_case = [_as_first(case, cases[0], _case_lines(case, actions)) for case in cases]
     found: dict[str, list[tuple[str, ...]]] = {"values": [], "expected": []}
     cuts: list[tuple[str, list[int]]] = []  # the column of each line, the places of its slots
     shown = []
     for texts in zip(*per_case):
-        line, slots = cut_places(list(texts), True)
+        line, slots = cut_places(list(texts), apart)
         column = "expected" if line.lstrip().startswith(("Ожидание", "Проверки")) else "values"
         cuts.append((column, [place_of(found[column], [said_middle(item) for item in middles]) for middles in slots]))
         shown.append(line)
-    values, many = found["values"], max(len(found["values"]), len(found["expected"])) > 1
+    values, many = found["values"], apart and max(len(found["values"]), len(found["expected"])) > 1
     extra = [place for place in found["expected"] if place not in values] if many else found["expected"]  # a value sent has its column already
     if many:
         names = place_names(values, found["expected"], extra, parameter["name"], "ожидаемое")
@@ -688,11 +691,15 @@ def _group_lines(group: Mapping[str, Any], actions: Mapping[str, str]) -> list[s
     rows = []
     for index, case in enumerate(cases):
         sent = [place[index] for place in values]
-        expected = [place[index] if many or place[index] not in sent else "—" for place in extra]
+        if apart:
+            expected = [place[index] if many or place[index] not in sent else "—" for place in extra]
+        else:
+            own = dict.fromkeys(place[index] for place in extra if place[index] not in sent)
+            sent, expected = ["; ".join(dict.fromkeys(sent))] if sent else [], ["; ".join(own)] if own else []
         cells = [str(index + 1), *(sent or ["—"]), *(expected or ["—"]), *([case["title"]] if titled else []), case["case_id"]]
         rows.append("| " + " | ".join(cell.replace("|", "\\|").replace("\n", " ") for cell in cells) + " |")
-    heads = [parameter["name"]] if len(values) < 2 else [f"значение {number}" for number in range(1, len(values) + 1)]
-    expects = ["ожидаемое"] if len(extra) < 2 else [f"ожидаемое {number}" for number in range(1, len(extra) + 1)]
+    heads = [parameter["name"]] if not apart or len(values) < 2 else [f"значение {number}" for number in range(1, len(values) + 1)]
+    expects = ["ожидаемое"] if not apart or len(extra) < 2 else [f"ожидаемое {number}" for number in range(1, len(extra) + 1)]
     head = ["№", *heads, *expects, *(["название"] if titled else []), "ID кейса"]
     return ["", f"### {group['group_id']} {title.replace(SLOT, '<' + parameter['name'] + '>')}", "",
             f"- Группа {group['group_id']}: кейсы {', '.join(case['case_id'] for case in cases)} — варианты параметра {parameter['id']}"
@@ -763,6 +770,11 @@ def _run_render(root: Path, state: Mapping[str, Any], document: Mapping[str, Any
     except (OSError, ValueError, KeyError, TypeError):
         unmet = []
     imported = review and cases_path(root) is not None
+    mark = None
+    if review and attempt_id is not None:  # the view of a set begun by an earlier build stays as that build wrote it
+        from tools.orchestrate_test_case_revision import run_shown  # the review is above this module: up the layers only inside a function
+
+        mark = run_shown(Path(root), attempt_id, real)
     questions: list[Any] = []
     if review and attempt_id is not None and document.get("requirements_without_case"):
         try:  # the words of the generator are the journal's; without them the block names the requirements and their lines all the same
@@ -775,7 +787,7 @@ def _run_render(root: Path, state: Mapping[str, Any], document: Mapping[str, Any
                   reference=None if reference is None else reference["cases"],
                   imported=imported, human=(_human_cases(root, state, real) if human is None else human) if imported else None,
                   normalized=_normalized(root, state) if imported else 0,
-                  context=context, import_gaps=_import_gaps(root, state) if imported else None, basis=basis, style=style, carried=carried, unmet=unmet, carry=facts, questions=questions)
+                  context=context, import_gaps=_import_gaps(root, state) if imported else None, basis=basis, style=style, carried=carried, unmet=unmet, carry=facts, questions=questions, mark=mark)
     return data, grouping, reference
 
 
