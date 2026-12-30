@@ -2262,8 +2262,8 @@ def _asked_line(report: Mapping[str, Any]) -> str:
         taken = about & {str(gap["requirement"]) for gap in acceptance.get("coverage_gaps") or []}  # never one that waits: those are no gap of the review
         written = about - waiting - taken
         apart = [*(["кейс не написан" + ("" if taken else " только") + " там, где требование ждёт ответа аналитика"] if waiting else []),
-                 *(["кейс снят ревью там, где требование в «Пробелах покрытия»"] if taken and written else [])]
-        rest = ("по остальным " if apart else "") + "вопрос задан, кейс " + ("написан" if written else "снят ревью")
+                 *(["кейс не прошёл ревью там, где требование названо в разделе «Пробелы покрытия»"] if taken and written else [])]
+        rest = ("по остальным " if apart else "") + "вопрос задан, кейс " + ("написан" if written else "не прошёл ревью")
         said = " (исход не описан в документе, кейсы не написаны)" if waiting == about else f" ({'; '.join([*apart, rest])})"
     return f"- вопросов аналитику от генератора: {asked['count']}{said} — questions-for-analyst.md"
 
