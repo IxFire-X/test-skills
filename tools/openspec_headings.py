@@ -58,6 +58,7 @@ _NOT = {"no", "none", "nothing", "not", "нет", "ничего", "не", "бе�
 _NOTHING_SAID = _NOT | set("""there are is were was in this change to the requirement requirements removed remove removals removal modified renamed renames changes applicable added
 требований требования удалённых удаленных удалённые удаленные удалений удаления удаляется удаляются удаляем удалено изменений изменённых измененных изменения изменилось
 переименований переименованных применимо в этом изменении""".split())
+_OPENS = _NOTHING_SAID | {word[:end] for word in _NOTHING for end in range(1, len(word) + 1)}  # what the first word of a line that says «nothing» can be
 _ENDS = ("section", "requirement", "other", "operation", "comment", "")  # what ends the block of a requirement
 _ODD_PAIR = re.compile(r"[\W_]*(?:FROM|TO)[\W_]*:", re.IGNORECASE)
 _SECTIONS = {name.casefold(): name for name in ("Requirements", "ADDED Requirements", "MODIFIED Requirements", "REMOVED Requirements", "RENAMED Requirements")}
@@ -76,8 +77,10 @@ class Heading(NamedTuple):
 
 def _masked(lines: list[str]) -> tuple[list[bool], set[int]]:
     """Which of ``lines`` belong to a fenced block, its fences too, and the numbers (from 0) of the lines that open a fence no line closes (``code_blocks``)."""
+    whole, mask = "\n".join(lines), [False] * len(lines)
+    if "```" not in whole and "~~~" not in whole:
+        return mask, set()  # no signs of a fence in the file: there is no block to look for
     blocks, unclosed = code_blocks(lines)
-    mask = [False] * len(lines)
     for first, last in blocks:
         mask[first - 1:last] = [True] * (last - first + 1)
     return mask, {number - 1 for number in unclosed}
@@ -116,6 +119,8 @@ def _swallowed(lines: list[str]) -> set[int]:
 
 def _odd(line: str) -> str:
     """The kind of a line written almost as a heading of OpenSpec; empty for a heading by the form and for a line of the text."""
+    if "#" not in line[:4]:
+        return ""  # each form below has its first sign after three blanks at most: a line of the text is told at once
     if _ODD_OPERATION.match(line) and not ((section := _SECTION.match(line)) and _title(section[1]).casefold() in _SECTIONS):
         return "operation"
     if _ODD_SCENARIO.match(line) and not _SCENARIO.match(line):
@@ -143,8 +148,8 @@ def headings(text: str, legacy: bool | str = False) -> list[Heading]:
     waiting: int | None = None  # the scenario nothing stands under yet
     mask, unclosed = _masked(lines)
     now = legacy != LEGACY_0_11
-    commented = _commented(lines, mask) if now else [False] * len(lines)
-    swallowed = _swallowed(lines) if now else set()
+    commented = _commented(lines, mask) if now and "<!--" in text else [False] * len(lines)
+    swallowed = _swallowed(lines) if now and any(mask) else set()  # only a block can swallow
     for number, (raw, line, fenced) in enumerate(zip(raws, lines, mask), start=1):
         at = offset + (1 if number == 1 and raw.startswith(BOM) else 0)
         offset += len(raw) + 1
@@ -166,6 +171,8 @@ def headings(text: str, legacy: bool | str = False) -> list[Heading]:
             name = line.strip()
             if kind == "operation":
                 section = ""
+        elif line[:1] != "#" and section != "REMOVED Requirements":
+            pass  # every heading below begins with «#», but a removal of a list
         elif match := _SECTION.match(line):
             title = _title(match[1])
             kind, name = "section", _SECTIONS.get(title.casefold(), title)
@@ -217,8 +224,10 @@ def renames(text: str, found: list[Heading], index: int, legacy: bool | str = Fa
 
 
 def _says_nothing(line: str) -> bool:
-    words = {word.casefold() for word in _WORDS.findall(line)}
-    return "".join(_WORDS.findall(line)).casefold() in _NOTHING or bool(words & _NOT) and words <= _NOTHING_SAID
+    if (head := _WORDS.search(line)) and head[0].casefold() not in _OPENS:
+        return False  # most lines: the words of the whole line are not taken apart
+    words = [word.casefold() for word in _WORDS.findall(line)]
+    return "".join(words) in _NOTHING or bool(_NOT.intersection(words)) and _NOTHING_SAID.issuperset(words)
 
 
 def left_out(text: str, found: Sequence[Heading], delta: bool) -> list[tuple[int, str, str, bool]]:
@@ -230,7 +239,7 @@ def left_out(text: str, found: Sequence[Heading], delta: bool) -> list[tuple[int
     raws = text.split("\n")
     lines = [raw.removeprefix(BOM if number == 0 else "").rstrip("\r") for number, raw in enumerate(raws)]
     mask, _unclosed = _masked(lines)
-    hidden = [one or two for one, two in zip(mask, _commented(lines, mask))]
+    hidden = [one or two for one, two in zip(mask, _commented(lines, mask))] if "<!--" in text else mask
     at = {item.line: item for item in found}
     said: list[list] = []
     taken = ("ADDED Requirements", "MODIFIED Requirements", "REMOVED Requirements") if delta else ("Requirements",)
@@ -308,15 +317,16 @@ def left_out(text: str, found: Sequence[Heading], delta: bool) -> list[tuple[int
         listed = _ITEM.match(line) is not None or line.lstrip().startswith("|")
         wide = (section in sought or here and not purpose) and (listed or not holds)  # beside requirements that are taken a paragraph is an introduction: narrow words
         rule = (_SOUGHT if wide else _NORM if section in sought or not sectioned and purpose != "first" else None if purpose else _STRICT) if not removal else None
-        if pending is not None and item is None and rule is not None and rule.search(line):
+        ruled = item is None and rule is not None and rule.search(line) is not None
+        if pending is not None and ruled:
             pending[3], pending = True, None
         if item is None and not absorbed and not removal:
             if _CALLED_LINE.match(line):
                 said.append([number, "named", line.strip(), True])
                 absorbed, told = True, True
                 continue
-            if rule is not None and rule.search(line):
-                if not paragraph or _ITEM.match(line) or line.lstrip().startswith("|"):
+            if ruled:
+                if not paragraph or listed:
                     said.append([number, "loose", line.strip(), True])
                     told = True
                 paragraph = True
