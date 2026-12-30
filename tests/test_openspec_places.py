@@ -3,13 +3,14 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from tests.helpers_project import ADD, ADDED, BASE, SPEC, openspec_project, write_source
-from tests.helpers_run import openspec_scan
+from tests.helpers_project import ADD, ADDED, BASE, SPEC, csv_project, openspec_project, write_source
+from tests.helpers_run import csv_scan, openspec_scan
 from tests.test_openspec_change_only import _entry
-from tools import build_context, set_trust
+from tools import build_context, run_pipeline, run_status, set_trust
 from tools.run_report import write_report
 
 SCENARIO = "#### Scenario: Ok\n- WHEN x\n- THEN y\n"
@@ -153,17 +154,34 @@ FINE = {"acceptance": {"outcome": "ACCEPTED_WHOLE"}, "reviewer_isolation_state":
 EMPTY = {"source_requirements": [], "source_to_canonical_mappings": [], "test_cases": []}
 
 
+def test_a_change_that_has_its_requirements_under_the_fourth_level_only_is_refused() -> None:
+    with pytest.raises(build_context.RequirementConflict) as refused:
+        build_context._openspec_rows(_composed(SPEC, "## ADDED Requirements\n#### Requirement: Lock\nThe system SHALL lock.\n"))
+    assert refused.value.code == "OPENSPEC_SOURCE_CONFLICT"
+
+
 def test_a_set_with_every_place_read_is_said_to_have_every_case() -> None:
     assert set_trust.covered(FINE) and set_trust.said(set_trust.reasons(FINE, EMPTY), FINE["review_canaries"])[1].endswith("у каждого требования есть кейс")
 
 
-def test_a_place_that_is_not_read_keeps_the_words_of_every_requirement_out() -> None:
-    facts = {**FINE, "openspec_unread": 16}
+@pytest.mark.parametrize(("unread", "words"), [
+    ({"a/spec.md": [3], "b/spec.md": [4, 9]}, "в файлах OpenSpec не прочитано мест, похожих на требование: 3, кейсов по ним нет (a/spec.md — строка 3; b/spec.md — строки 4, 9)"),
+    ({"a/spec.md": list(range(1, 13))}, "в файлах OpenSpec не прочитано мест, похожих на требование: 12, кейсов по ним нет (a/spec.md — строки 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 и ещё 2)"),
+    ("unknown", "сколько мест в файлах OpenSpec не прочитано, по этому прогону неизвестно"),
+], ids=["two files", "more lines than are listed", "not known"])
+def test_a_place_that_is_not_read_keeps_the_words_of_every_requirement_out(unread, words: str) -> None:
+    facts = {**FINE, "openspec_unread": unread}
     said = set_trust.said(set_trust.reasons(facts, EMPTY), facts["review_canaries"])
-    assert not set_trust.covered(facts) and said == (set_trust.LOOK, "в файлах OpenSpec не прочитано мест, похожих на требование: 16, кейсов по ним нет")
+    assert not set_trust.covered(facts) and said == (set_trust.LOOK, words)
 
 
 PETS = "openspec/specs/pets/spec.md"
+TWO_PLACES = "## Requirements\n\n1. A pet SHALL have a name.\n2. A pet SHALL have an owner.\n"
+
+
+def _report(project: Path, scan: dict) -> dict:
+    write_report(project, Path(scan["run_root"]).name)
+    return json.loads((Path(scan["run_root"]) / "report.json").read_text(encoding="utf-8"))
 
 
 def _scanned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pets: str) -> tuple[dict, dict]:
@@ -171,22 +189,61 @@ def _scanned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pets: str) -> tupl
     project = openspec_project(tmp_path)
     write_source(project, PETS, pets)
     scan = openspec_scan(project, monkeypatch, ["openspec/specs"])
-    write_report(project, Path(scan["run_root"]).name)
-    return scan, json.loads((Path(scan["run_root"]) / "report.json").read_text(encoding="utf-8"))
+    return scan, _report(project, scan)
 
 
-def test_the_scan_says_how_many_places_are_not_read_and_the_report_keeps_the_number(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_scan_says_how_many_places_are_not_read_and_the_report_keeps_the_files_and_lines(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     scan, report = _scanned(tmp_path, monkeypatch, "## Requirements\n\n1. A pet SHALL have a name.\n2. A pet SHALL have an owner.\n")
     said = scan["human_summary"]
     assert "не прочитано мест, похожих на требование: 2, кейсов по ним не будет" in said and f"{PETS}:3 — не прочитано: строка 3" in said and "2. A pet SHALL have an owner." in said
-    assert report["openspec_unread"] == 2 and not set_trust.covered(report)
+    assert report["openspec_unread"] == {PETS: [3, 4]} and not set_trust.covered(report)
 
 
-def test_the_scan_counts_the_places_of_the_section_docs_names(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_section_docs_names_has_its_places_counted_at_scan_and_in_the_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = openspec_project(tmp_path)
     write_source(project, PETS, "## Requirements\n\n1. A pet SHALL have a name.\n\n## Later\n\n2. A pet SHALL have an owner.\n")
-    said = openspec_scan(project, monkeypatch, [f"{PETS}#Requirements"])["human_summary"]
-    assert "не прочитано мест, похожих на требование: 1, кейсов по ним не будет" in said and "1. A pet SHALL have a name." in said
+    scan = openspec_scan(project, monkeypatch, [f"{PETS}#Requirements"])
+    assert "не прочитано мест, похожих на требование: 1, кейсов по ним не будет" in scan["human_summary"] and "1. A pet SHALL have a name." in scan["human_summary"]
+    assert _report(project, scan)["openspec_unread"] == {PETS: [3]}
+
+
+@pytest.mark.parametrize("after", [TWO_PLACES + "\n", SPEC, None], ids=["a blank line added", "rewritten whole", "removed"])
+def test_the_number_is_of_the_run_whatever_becomes_of_the_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, after: str | None) -> None:
+    scan, _before = _scanned(tmp_path, monkeypatch, TWO_PLACES)
+    project = tmp_path / "project"
+    (project / PETS).unlink() if after is None else write_source(project, PETS, after)
+    assert _report(project, scan)["openspec_unread"] == {PETS: [3, 4]}
+
+
+def test_a_run_that_has_no_record_of_the_places_does_not_say_every_requirement(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    made = run_status.create_scan_run
+    monkeypatch.setattr(run_status, "create_scan_run", lambda *given: made(*given[:6]))  # as a package before this one made it
+    _scan, report = _scanned(tmp_path, monkeypatch, SPEC)
+    assert report["openspec_unread"] == "unknown" and not set_trust.covered(report)
+
+
+def test_a_file_docs_does_not_name_has_no_place_counted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = openspec_project(tmp_path)
+    write_source(project, PETS, TWO_PLACES)
+    assert "openspec_unread" not in _report(project, openspec_scan(project, monkeypatch, [BASE]))
+
+
+def test_a_run_of_a_csv_alone_counts_no_place_of_openspec(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = csv_project(tmp_path)
+    write_source(project, PETS, TWO_PLACES)
+    code, scan = csv_scan(project, monkeypatch)
+    assert code == 0 and "openspec_unread" not in _report(project, scan) and "не прочитано мест" not in scan.get("human_summary", "")
+
+
+def test_a_check_of_a_document_says_the_places_beside_its_own_words_and_promises_no_case(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = openspec_project(tmp_path)
+    write_source(project, PETS, TWO_PLACES)
+    printed: list[dict] = []
+    monkeypatch.setattr(run_pipeline, "_print", printed.append)
+    args = SimpleNamespace(project=str(project), module=None, target=None, docs=["openspec/specs"], profile="cases-only-v1", new_run=True, cases=None, check="doc")
+    assert run_pipeline.cmd_scan(args) == 0, printed[-1]
+    said = printed[-1]["human_summary"]
+    assert said.startswith("Проверяю документ") and "не прочитано мест, похожих на требование: 2." in said and "кейсов по н" not in said
 
 
 def test_a_scan_of_a_specification_read_whole_says_nothing_of_places(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
