@@ -76,7 +76,7 @@ def test_a_run_with_the_pin_of_the_csv_and_a_run_without_it_are_both_read_in_the
     _project, plain = _scanned(tmp_path / "plain", monkeypatch, data="—")
     for root, has_the_key in ((pinned, True), (plain, False)):
         manifest = run_store.read_run(root)["manifest"]
-        assert manifest["run_format"] == run_store.RUN_FORMAT == 2 and ("cases_sha256" in manifest["scan_request"]) is has_the_key
+        assert manifest["run_format"] == run_store.RUN_FORMAT == 3 and ("cases_sha256" in manifest["scan_request"]) is has_the_key
     manifest = _manifest(plain)
     run_store._validate_schema("run-manifest.schema.json", manifest)
     run_store._validate_schema("run-manifest.schema.json", {**manifest, "scan_request": {**manifest["scan_request"], "cases_sha256": "sha256:" + "a" * 64}})
