@@ -8,6 +8,7 @@ One folder however it is named is one request.  A file named from the working fo
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -216,7 +217,8 @@ def _answered(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str
 
 @pytest.mark.parametrize("where, answers", [
     ("project", ANSWERS), ("elsewhere", "{abs}/.pilot-runs/init/answers.json"),
-    ("elsewhere", ANSWERS), ("elsewhere", ".pilot-runs\\init\\answers.json"),
+    ("elsewhere", ANSWERS),
+    pytest.param("elsewhere", ".pilot-runs\\init\\answers.json", marks=pytest.mark.skipif(os.name != "nt", reason="a backslash separates folders on Windows only")),
 ])
 def test_the_file_of_answers_is_read_from_the_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], where: str, answers: str) -> None:
     project = _asking(tmp_path)
